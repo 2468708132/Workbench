@@ -1,0 +1,9 @@
+node_modules/
+out/
+dist/
+release/
+.cache/
+*.log
+.DS_Store
+.vite/
+coverage/

@@ -1,0 +1,10 @@
+{
+  "id": "my-module",
+  "version": "0.1.0",
+  "name": { "zh": "我的模块" },
+  "description": "WAPI v1 模块模板：复制这个目录，改成你自己的模块。",
+  "workbenchApiVersion": "1.0",
+  "permissions": ["ui", "storage", "workbench", "log"],
+  "icon": "lab",
+  "pages": [{ "id": "home", "title": "我的模块", "icon": "lab", "order": 500 }]
+}

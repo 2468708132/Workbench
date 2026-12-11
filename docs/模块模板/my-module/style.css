@@ -1,0 +1,19 @@
+/* 模块自己的样式。
+   类名统一加模块前缀，避免影响工作台界面；颜色用宿主变量，自动跟随亮暗主题。 */
+
+.my-module-tip {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-layer-2);
+  color: var(--label-secondary);
+  font-size: 12px;
+}
+
+.my-module-settings {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--label-secondary);
+  font-size: 13px;
+}

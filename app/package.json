@@ -1,0 +1,87 @@
+{
+  "name": "study-workbench",
+  "productName": "StudyWorkbench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "学习工作台 — 面向个人使用、以内部扩展为核心的桌面学习工作台",
+  "main": "./out/main/index.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node scripts/launch.mjs",
+    "dev:direct": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.test.json --noEmit && vitest run && electron-vite build && vite build --config vite.web.config.mts",
+    "web": "electron-vite build && vite build --config vite.web.config.mts && node out/web/entry.cjs",
+    "web:build": "electron-vite build && vite build --config vite.web.config.mts",
+    "web:serve": "node out/web/entry.cjs",
+    "dist:dir": "npm run build && set ELECTRON_BUILDER_CACHE=%CD%\\..\\.cache\\electron-builder && electron-builder --win --x64 --dir",
+    "dist": "npm run build && set ELECTRON_BUILDER_CACHE=%CD%\\..\\.cache\\electron-builder && electron-builder --win --x64 --dir"
+  },
+  "build": {
+    "appId": "com.studyworkbench.app",
+    "productName": "StudyWorkbench",
+    "asar": true,
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "node_modules/zod/**/*",
+      "!**/*.map"
+    ],
+    "extraFiles": [
+      {
+        "from": "packaging/README-root.txt",
+        "to": "README.txt"
+      },
+      {
+        "from": "packaging/启动学习工作台.cmd",
+        "to": "启动学习工作台.cmd"
+      },
+      {
+        "from": "../docs",
+        "to": "docs"
+      }
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "signAndEditExecutable": false
+    }
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@typescript/typescript-win32-x64": "7.0.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "44.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "jsdom": "^31.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

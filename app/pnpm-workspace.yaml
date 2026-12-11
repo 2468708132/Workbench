@@ -1,0 +1,10 @@
+# pnpm 10+ 的关键设置集中在这里（.npmrc 中的同名项不再生效）
+packages:
+  - '.'
+
+# Electron + pnpm 场景使用扁平布局，避免符号链接带来的模块解析问题
+nodeLinker: hoisted
+
+# pnpm 10 起默认阻止依赖执行安装脚本；只放行确实需要下载运行时的 electron
+onlyBuiltDependencies:
+  - electron
