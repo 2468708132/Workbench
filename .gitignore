@@ -1,0 +1,11 @@
+# 发布目录
+release
+
+# 开发数据
+.data
+
+# 编译目录
+app/dist
+
+# word文档
+*.docx
