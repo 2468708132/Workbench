@@ -23,8 +23,10 @@ export interface AppPaths {
   readonly moduleState: string
   /** 模块命名空间存储目录。 */
   readonly storageDir: string
-  /** 资料与笔记文档。 */
+  /** 资料与笔记文档（索引，不含笔记正文）。 */
   readonly libraryFile: string
+  /** 逐笔记文件目录（Markdown + JSON front matter）。 */
+  readonly notesDir: string
   /** 附件目录。 */
   readonly attachmentsDir: string
 }
@@ -40,6 +42,7 @@ export function resolveAppPaths(base: string): AppPaths {
     moduleState: join(base, 'modules-state.json'),
     storageDir: join(base, 'storage'),
     libraryFile: join(base, 'library', 'library.json'),
+    notesDir: join(base, 'library', 'notes'),
     attachmentsDir: join(base, 'library', 'attachments'),
   }
 }

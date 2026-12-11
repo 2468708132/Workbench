@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -6,24 +6,31 @@ import { createLogger } from '@core/services/logger'
 import { LibraryError, createLibraryService, type LibraryService } from '@core/services/library'
 
 /**
- * 资料服务测试：落盘、增删改查、附件复制与删除、坏文件恢复、Markdown 导出。
+ * 资料服务测试：逐笔记文件、索引迁移、增删改查、搜索、附件与 Markdown 导出。
  */
 
 let base: string
 let file: string
+let notesDir: string
 let attachmentsDir: string
 
 function createService(): LibraryService {
   return createLibraryService({
     file,
+    notesDir,
     attachmentsDir,
     logger: createLogger({ file: join(base, 'test.log'), mirrorConsole: false }),
   })
 }
 
+function notePath(id: string): string {
+  return join(notesDir, `${id}.md`)
+}
+
 beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), 'sw-library-'))
   file = join(base, 'library', 'library.json')
+  notesDir = join(base, 'library', 'notes')
   attachmentsDir = join(base, 'library', 'attachments')
 })
 
@@ -32,38 +39,155 @@ afterEach(async () => {
 })
 
 describe('资料服务', () => {
-  it('新建笔记写入磁盘，重新初始化后能读回', async () => {
+  it('每条笔记单独落盘，索引里不保存正文', async () => {
     const first = createService()
-    await first.createNote({ title: '  标题  ', body: '正文', tags: [' C++ ', '算法', 'C++'] })
+    const created = await first.createNote({
+      title: '  标题  ',
+      body: '正文内容',
+      tags: [' C++ ', '算法', 'C++'],
+    })
+
+    const summary = created.notes[0]
+    expect(summary?.title).toBe('标题')
+    expect(summary?.tags).toEqual(['C++', '算法'])
+    expect(summary).not.toHaveProperty('body')
+    if (summary === undefined) return
+
+    const text = await readFile(notePath(summary.id), 'utf8')
+    expect(text.startsWith('---\n')).toBe(true)
+    expect(text).toContain('"title": "标题"')
+    expect(text.endsWith('---\n正文内容')).toBe(true)
+
+    const indexText = await readFile(file, 'utf8')
+    expect(indexText).toContain('"version": 2')
+    expect(indexText).not.toContain('正文内容')
 
     const second = createService()
     const document = await second.get()
-
     expect(document.notes).toHaveLength(1)
-    expect(document.notes[0]?.title).toBe('标题')
-    expect(document.notes[0]?.body).toBe('正文')
-    expect(document.notes[0]?.tags).toEqual(['C++', '算法'])
+    expect(document.notes[0]).not.toHaveProperty('body')
+
+    const note = await second.getNote(summary.id)
+    expect(note.title).toBe('标题')
+    expect(note.body).toBe('正文内容')
+    expect(note.tags).toEqual(['C++', '算法'])
   })
 
-  it('更新与删除笔记', async () => {
+  it('更新与删除笔记只改单条文件', async () => {
     const service = createService()
-    const created = await service.createNote({ title: '旧标题' })
+    const created = await service.createNote({ title: '旧标题', body: '旧正文' })
     const id = created.notes[0]?.id ?? ''
 
     const updated = await service.updateNote({ id, title: '新标题', body: '新正文', tags: ['读书'] })
-    const note = updated.notes[0]
-    expect(note?.title).toBe('新标题')
-    expect(note?.body).toBe('新正文')
-    expect(note?.tags).toEqual(['读书'])
-    expect((note?.updatedAt ?? '') >= (note?.createdAt ?? '')).toBe(true)
+    const summary = updated.notes[0]
+    expect(summary?.title).toBe('新标题')
+    expect(summary?.tags).toEqual(['读书'])
+    expect(summary).not.toHaveProperty('body')
+    expect(await readFile(notePath(id), 'utf8')).toContain('新正文')
+
+    const note = await service.getNote(id)
+    expect(note.title).toBe('新标题')
+    expect(note.body).toBe('新正文')
+    expect(note.updatedAt >= note.createdAt).toBe(true)
 
     const deleted = await service.deleteNote(id)
     expect(deleted.notes).toHaveLength(0)
-
+    await expect(readFile(notePath(id), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(service.getNote(id)).rejects.toBeInstanceOf(LibraryError)
     await expect(service.deleteNote(id)).rejects.toBeInstanceOf(LibraryError)
   })
 
-  it('资料文件损坏时留档并重建', async () => {
+  it('正文可以超过旧版的单文档上限', async () => {
+    const service = createService()
+    const body = 'A'.repeat(250_000)
+    const created = await service.createNote({ title: '长笔记', body })
+    const id = created.notes[0]?.id ?? ''
+    const note = await service.getNote(id)
+    expect(note.body).toHaveLength(body.length)
+  })
+
+  it('空笔记文件也可以正常读回', async () => {
+    const service = createService()
+    const created = await service.createNote({ title: '空笔记' })
+    const id = created.notes[0]?.id ?? ''
+    expect((await service.getNote(id)).body).toBe('')
+  })
+
+  it('搜索覆盖标题、标签和正文', async () => {
+    const service = createService()
+    const first = await service.createNote({
+      title: '指针小结',
+      body: '先把图画出，再看引用。',
+      tags: ['C++', '基础'],
+    })
+    const second = await service.createNote({
+      title: 'TCP 状态',
+      body: '连接建立后进入 ESTABLISHED。',
+      tags: ['网络'],
+    })
+    const firstId = first.notes[0]?.id ?? ''
+    const secondId = second.notes[0]?.id ?? ''
+
+    expect(await service.searchNotes('指针')).toEqual([firstId])
+    expect(await service.searchNotes('ESTABLISHED')).toEqual([secondId])
+    expect(await service.searchNotes('基础')).toEqual([firstId])
+    expect(await service.searchNotes('图画出')).toEqual([firstId])
+    expect(await service.searchNotes('   ')).toEqual([])
+  })
+
+  it('旧版单文档在启动时迁移为逐笔记文件', async () => {
+    const legacyId = '9f1c2c1e-1111-4a2b-8c3d-000000000031'
+    await mkdir(join(base, 'library'), { recursive: true })
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        notes: [
+          {
+            id: legacyId,
+            title: '旧笔记',
+            body: '旧版正文',
+            tags: ['迁移'],
+            createdAt: '2026-12-11T00:00:00.000Z',
+            updatedAt: '2026-12-11T00:00:00.000Z',
+          },
+        ],
+        links: [],
+        attachments: [],
+      }),
+      'utf8',
+    )
+
+    const service = createService()
+    const document = await service.get()
+
+    expect(document.version).toBe(2)
+    expect(document.notes[0]).not.toHaveProperty('body')
+    expect(document.notes[0]?.title).toBe('旧笔记')
+    expect(await readFile(notePath(legacyId), 'utf8')).toContain('旧版正文')
+    expect((await service.getNote(legacyId)).body).toBe('旧版正文')
+
+    const index = JSON.parse(await readFile(file, 'utf8')) as { version: number }
+    expect(index.version).toBe(2)
+    const files = await readdir(join(base, 'library'))
+    expect(files).toContain('library.json.v1-backup.json')
+  })
+
+  it('索引丢失时可以从笔记文件重建', async () => {
+    const service = createService()
+    const created = await service.createNote({ title: '可恢复', body: '恢复正文', tags: ['备份'] })
+    const id = created.notes[0]?.id ?? ''
+    await unlink(file)
+
+    const rebuilt = createService()
+    const document = await rebuilt.get()
+    expect(document.notes).toHaveLength(1)
+    expect(document.notes[0]?.id).toBe(id)
+    expect(document.notes[0]?.title).toBe('可恢复')
+    expect((await rebuilt.getNote(id)).body).toBe('恢复正文')
+  })
+
+  it('资料索引损坏时留档并重建', async () => {
     await mkdir(join(base, 'library'), { recursive: true })
     await writeFile(file, '{ not json', 'utf8')
 

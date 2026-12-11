@@ -4,10 +4,12 @@ import { MODULE_ID_PATTERN, moduleDescriptorSchema } from './wapi'
 import {
   libraryDocumentSchema,
   libraryIdSchema,
+  libraryNoteSchema,
   linkAddSchema,
   linkUpdateSchema,
   noteCreateSchema,
   noteExportSchema,
+  noteSearchSchema,
   noteUpdateSchema,
 } from './library'
 
@@ -124,6 +126,16 @@ export const ipcContracts = {
   'library:get': {
     input: z.undefined(),
     output: z.object({ document: libraryDocumentSchema }),
+  },
+  /** 读取单条笔记正文；列表只拿索引摘要。 */
+  'library:note:get': {
+    input: libraryIdSchema,
+    output: z.object({ note: libraryNoteSchema }),
+  },
+  /** 在标题 / 标签 / 正文里搜索；返回匹配的笔记 id。 */
+  'library:note:search': {
+    input: noteSearchSchema,
+    output: z.object({ ids: z.array(z.string().uuid()) }),
   },
   'library:note:create': {
     input: noteCreateSchema,

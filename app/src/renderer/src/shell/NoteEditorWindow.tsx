@@ -53,14 +53,10 @@ export function NoteEditorWindow(): React.ReactNode {
 
   useEffect(() => {
     let cancelled = false
-    void invoke('library:get', undefined)
+    void invoke('library:note:get', { id: noteId })
       .then((result) => {
         if (cancelled) return
-        const found = result.document.notes.find((item) => item.id === noteId)
-        if (found === undefined) {
-          setLoadError('找不到这条笔记，它可能已被删除。')
-          return
-        }
+        const found = result.note
         setNote(found)
         setTitle(found.title)
         setTags(found.tags.join('，'))

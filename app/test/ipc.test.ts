@@ -188,6 +188,18 @@ describe('IPC 链路', () => {
     const fetched = (await dispatch('library:get', undefined)) as IpcResponse<{ document: LibraryDocument }>
     expect(fetched.ok && fetched.value.document.notes).toHaveLength(1)
 
+    const detail = await dispatch('library:note:get', { id: note.id })
+    expect(detail.ok).toBe(true)
+    if (detail.ok) {
+      expect((detail.value as { note: { body: string } }).note.body).toBe('正文')
+    }
+
+    const searched = await dispatch('library:note:search', { keyword: '正文' })
+    expect(searched.ok).toBe(true)
+    if (searched.ok) {
+      expect((searched.value as { ids: string[] }).ids).toEqual([note.id])
+    }
+
     const deleted = await dispatch('library:note:delete', { id: note.id })
     expect(deleted.ok).toBe(true)
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { LibraryLink, LibraryNote } from '@shared/library'
+import type { LibraryLink, LibraryNote, LibraryNoteSummary } from '@shared/library'
 import type { Settings } from '@shared/settings'
 import type { SystemInfo } from '@shared/ipc'
 
@@ -54,10 +54,22 @@ let copiedText: string[] = []
 const NEW_NOTE_ID = '9f1c2c1e-1111-4a2b-8c3d-000000000001'
 const NEW_LINK_ID = '9f1c2c1e-1111-4a2b-8c3d-0000000000aa'
 
+function toSummary(note: LibraryNote): LibraryNoteSummary {
+  const { body: _body, ...summary } = note
+  return summary
+}
+
 function librarySnapshot(): {
-  document: { version: 1; notes: LibraryNote[]; links: LibraryLink[]; attachments: [] }
+  document: { version: 2; notes: LibraryNoteSummary[]; links: LibraryLink[]; attachments: [] }
 } {
-  return { document: { version: 1, notes: libraryNotes, links: libraryLinks, attachments: [] } }
+  return {
+    document: {
+      version: 2,
+      notes: libraryNotes.map(toSummary),
+      links: libraryLinks,
+      attachments: [],
+    },
+  }
 }
 
 beforeEach(() => {
@@ -107,6 +119,23 @@ beforeEach(() => {
       }
       if (channel === 'library:get') {
         return { ok: true, value: librarySnapshot() }
+      }
+      if (channel === 'library:note:get') {
+        const id = (payload as { id: string }).id
+        const note = libraryNotes.find((item) => item.id === id)
+        if (note === undefined) {
+          return { ok: false, error: { code: 'library_not_found', message: id } }
+        }
+        return { ok: true, value: { note } }
+      }
+      if (channel === 'library:note:search') {
+        const keyword = (payload as { keyword: string }).keyword.toLowerCase()
+        const ids = libraryNotes
+          .filter((note) =>
+            `${note.title} ${note.body} ${note.tags.join(' ')}`.toLowerCase().includes(keyword),
+          )
+          .map((note) => note.id)
+        return { ok: true, value: { ids } }
       }
       if (channel === 'library:note:create') {
         const now = '2026-12-11T00:00:00.000Z'
@@ -207,7 +236,7 @@ describe('应用外壳', () => {
     screen.getByRole('button', { name: '资料' }).click()
 
     await waitFor(() => expect(screen.getAllByText('已有笔记').length).toBeGreaterThan(0))
-    expect(document.querySelector('.note-body-view')?.textContent).toBe('正文内容')
+    await waitFor(() => expect(document.querySelector('.note-body-view')?.textContent).toBe('正文内容'))
     expect(screen.getByRole('button', { name: '页内编辑' })).toBeDefined()
 
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))

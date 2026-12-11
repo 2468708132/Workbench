@@ -19,7 +19,7 @@
 3. data/（首次启动自动创建）
    你的数据全在这里：
      settings.json     界面设置
-     library/          笔记、链接、附件（library.json + attachments/）
+     library/          笔记（notes/ 下每条一个 .md）、链接、附件
      modules/          WAPI 模块目录（把自己写的模块文件夹放进来）
      storage/          模块的命名空间存储
      logs/             运行日志

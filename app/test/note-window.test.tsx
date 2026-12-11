@@ -51,17 +51,29 @@ beforeEach(() => {
   window.workbench = {
     invoke: async (channel: string, payload?: unknown) => {
       if (channel === 'settings:get') return { ok: true, value: SETTINGS }
-      if (channel === 'library:get') {
-        return {
-          ok: true,
-          value: { document: { version: 1, notes: [NOTE], links: [], attachments: [] } },
-        }
+      if (channel === 'library:note:get') {
+        return { ok: true, value: { note: NOTE } }
       }
       if (channel === 'library:note:update') {
         updates.push(payload)
         return {
           ok: true,
-          value: { document: { version: 1, notes: [NOTE], links: [], attachments: [] } },
+          value: {
+            document: {
+              version: 2,
+              notes: [
+                {
+                  id: NOTE.id,
+                  title: NOTE.title,
+                  tags: NOTE.tags,
+                  createdAt: NOTE.createdAt,
+                  updatedAt: NOTE.updatedAt,
+                },
+              ],
+              links: [],
+              attachments: [],
+            },
+          },
         }
       }
       return { ok: false, error: { code: 'unknown_channel', message: channel } }

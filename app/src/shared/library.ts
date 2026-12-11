@@ -1,20 +1,26 @@
 import { z } from 'zod'
 
 /**
- * 资料与笔记的数据模型（阶段 4）。
+ * 资料与笔记的数据模型（阶段 4，2026-12 改为逐笔记文件）。
  *
- * 全部数据存在数据目录的 `library/library.json` 一个文档里：个人使用规模下
- * 单文件读写最简单，写入走原子替换；附件本体放在 `library/attachments/`。
+ * 存储布局：
+ * - `library/library.json` 只保存索引（笔记摘要 / 链接 / 附件），很小；
+ * - `library/notes/<id>.md` 每条笔记一个文件，格式是 Markdown + JSON front matter；
+ * - `library/attachments/` 附件本体。
+ *
+ * 这样单条笔记再长、笔记再多，也不会把所有正文塞进一个 JSON 文档；
+ * 读取列表只读索引，打开某条笔记时才读它的正文文件。
  */
 
-export const LIBRARY_VERSION = 1
+export const LIBRARY_VERSION = 2
+export const LEGACY_LIBRARY_VERSION = 1
 
-/** 单条笔记正文上限（字符）。 */
-export const NOTE_BODY_MAX = 200_000
+/** 单条笔记正文上限（字符）。逐笔记文件后可以放宽很多。 */
+export const NOTE_BODY_MAX = 2_000_000
 /** 附件单个文件上限（字节）。 */
 export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024
-/** 整个资料文档上限（字节）。 */
-export const LIBRARY_DOC_MAX_BYTES = 5 * 1024 * 1024
+/** 索引文件上限（字节）。只含元数据，不放正文。 */
+export const LIBRARY_INDEX_MAX_BYTES = 20 * 1024 * 1024
 
 const idSchema = z.string().uuid()
 const tagSchema = z.string().trim().min(1).max(30)
@@ -24,13 +30,18 @@ const httpUrlSchema = z
   .max(2048)
   .refine((value) => /^https?:\/\//i.test(value), '链接必须是 http(s) 地址')
 
-export const libraryNoteSchema = z.object({
+/** 笔记摘要：列表、搜索、索引文件里用的轻量结构，不含正文。 */
+export const libraryNoteSummarySchema = z.object({
   id: idSchema,
   title: z.string().max(120),
-  body: z.string().max(NOTE_BODY_MAX),
   tags: tagsSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
+})
+
+/** 完整笔记：打开/编辑/导出时才读取正文文件。 */
+export const libraryNoteSchema = libraryNoteSummarySchema.extend({
+  body: z.string().max(NOTE_BODY_MAX),
 })
 
 export const libraryLinkSchema = z.object({
@@ -50,20 +61,44 @@ export const libraryAttachmentSchema = z.object({
   createdAt: z.string(),
 })
 
+/** 当前版本的索引文档。 */
 export const libraryDocumentSchema = z.object({
   version: z.literal(LIBRARY_VERSION),
+  notes: z.array(libraryNoteSummarySchema),
+  links: z.array(libraryLinkSchema),
+  attachments: z.array(libraryAttachmentSchema),
+})
+
+/** 旧版单文档（正文也在 library.json 里），仅用于启动时迁移。 */
+export const legacyLibraryDocumentSchema = z.object({
+  version: z.literal(LEGACY_LIBRARY_VERSION),
   notes: z.array(libraryNoteSchema),
   links: z.array(libraryLinkSchema),
   attachments: z.array(libraryAttachmentSchema),
 })
 
+export type LibraryNoteSummary = z.infer<typeof libraryNoteSummarySchema>
 export type LibraryNote = z.infer<typeof libraryNoteSchema>
 export type LibraryLink = z.infer<typeof libraryLinkSchema>
 export type LibraryAttachment = z.infer<typeof libraryAttachmentSchema>
 export type LibraryDocument = z.infer<typeof libraryDocumentSchema>
+export type LegacyLibraryDocument = z.infer<typeof legacyLibraryDocumentSchema>
+
+/** 实体 id 的校验（服务层也用它，防止直接调用时路径穿越）。 */
+export const libraryEntityIdSchema = idSchema
 
 export function createEmptyLibrary(): LibraryDocument {
   return { version: LIBRARY_VERSION, notes: [], links: [], attachments: [] }
+}
+
+export function toNoteSummary(note: LibraryNote | LibraryNoteSummary): LibraryNoteSummary {
+  return {
+    id: note.id,
+    title: note.title,
+    tags: note.tags,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -81,6 +116,10 @@ export const noteUpdateSchema = z.object({
   title: z.string().max(120).optional(),
   body: z.string().max(NOTE_BODY_MAX).optional(),
   tags: tagsSchema.optional(),
+})
+
+export const noteSearchSchema = z.object({
+  keyword: z.string().trim().min(1).max(200),
 })
 
 export const libraryIdSchema = z.object({ id: idSchema })

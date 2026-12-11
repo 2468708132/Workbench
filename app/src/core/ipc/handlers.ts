@@ -87,6 +87,10 @@ export function createIpcHandlers(context: AppContext, runtime: RuntimeInfo): Ip
 
     'library:get': async () => ({ document: await library.get() }),
 
+    'library:note:get': async ({ id }) => ({ note: await library.getNote(id) }),
+
+    'library:note:search': async ({ keyword }) => ({ ids: await library.searchNotes(keyword) }),
+
     'library:note:create': async (input) => ({ document: await library.createNote(input) }),
 
     'library:note:update': async (input) => ({ document: await library.updateNote(input) }),

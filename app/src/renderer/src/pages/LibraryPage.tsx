@@ -50,6 +50,13 @@ export function LibraryPage(): React.ReactNode {
   const [query, setQuery] = useState('')
   const [activeTag, setActiveTag] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState('')
+  /** 当前笔记的正文：列表只拿摘要，打开时才经 library:note:get 读文件。 */
+  const [activeNote, setActiveNote] = useState<LibraryNote | null>(null)
+  const [noteError, setNoteError] = useState<string | null>(null)
+  /** 笔记保存/窗口关闭后让正文重新读取。 */
+  const [contentTick, setContentTick] = useState(0)
+  /** 正文命中搜索的笔记 id；标题/标签命中仍在本地即时过滤。 */
+  const [searchIds, setSearchIds] = useState<ReadonlySet<string>>(new Set())
   const [editing, setEditing] = useState<EditDraft | null>(null)
   const [editorOpen, setEditorOpen] = useState(false)
   const [linkEditing, setLinkEditing] = useState<LibraryLink | null>(null)
@@ -76,10 +83,33 @@ export function LibraryPage(): React.ReactNode {
       void invoke('library:get', undefined)
         .then((result) => setDocument(result.document))
         .catch(() => undefined)
+      setContentTick((value) => value + 1)
     })
   }, [])
 
   const keyword = query.trim().toLowerCase()
+
+  // 正文搜索是异步的：只读标题/标签不入盘，正文命中由服务读笔记文件后返回。
+  useEffect(() => {
+    if (keyword === '') {
+      setSearchIds(new Set())
+      return undefined
+    }
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void invoke('library:note:search', { keyword })
+        .then((result) => {
+          if (!cancelled) setSearchIds(new Set(result.ids))
+        })
+        .catch(() => {
+          if (!cancelled) setSearchIds(new Set())
+        })
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [keyword, document])
 
   const allTags = useMemo(() => {
     const tags = new Set<string>()
@@ -92,11 +122,36 @@ export function LibraryPage(): React.ReactNode {
     return list.filter((note) => {
       if (activeTag !== null && !note.tags.includes(activeTag)) return false
       if (keyword === '') return true
-      return `${note.title} ${note.body} ${note.tags.join(' ')}`.toLowerCase().includes(keyword)
+      const localHit = `${note.title} ${note.tags.join(' ')}`.toLowerCase().includes(keyword)
+      return localHit || searchIds.has(note.id)
     })
-  }, [activeTag, document, keyword])
+  }, [activeTag, document, keyword, searchIds])
 
-  const activeNote = notes.find((note) => note.id === selectedId) ?? notes[0]
+  const activeSummary = notes.find((note) => note.id === selectedId) ?? notes[0]
+
+  // 选中笔记变化、或保存后，按 id 读取这一条笔记的正文文件。
+  useEffect(() => {
+    const id = activeSummary?.id
+    if (id === undefined) {
+      setActiveNote(null)
+      setNoteError(null)
+      return undefined
+    }
+
+    let cancelled = false
+    setActiveNote(null)
+    setNoteError(null)
+    void invoke('library:note:get', { id })
+      .then((result) => {
+        if (!cancelled) setActiveNote(result.note)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setNoteError(describeError(error))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeSummary?.id, contentTick])
 
   const links = useMemo(() => {
     const list = document?.links ?? []
@@ -159,6 +214,7 @@ export function LibraryPage(): React.ReactNode {
           ).document,
         '保存笔记失败',
       )
+      if (next !== null) setContentTick((value) => value + 1)
       return next !== null
     },
     [run],
@@ -173,6 +229,7 @@ export function LibraryPage(): React.ReactNode {
       if (fresh !== undefined) {
         setSelectedId(fresh.id)
         setEditing(null)
+        setContentTick((value) => value + 1)
         if (canUseNative) openNoteEditor(fresh.id)
         else setEditorOpen(true)
       }
@@ -198,7 +255,7 @@ export function LibraryPage(): React.ReactNode {
   }
 
   const saveFromDialog = async (value: NoteEditValue): Promise<boolean> => {
-    if (activeNote === undefined) return false
+    if (activeNote === null) return false
     const saved = await persistNote(activeNote.id, value)
     if (saved) {
       setEditing(null)
@@ -214,6 +271,8 @@ export function LibraryPage(): React.ReactNode {
       setEditing(null)
       setEditorOpen(false)
       setSelectedId(next.notes[0]?.id ?? '')
+      setActiveNote(null)
+      setContentTick((value) => value + 1)
       toast('笔记已删除')
     }
   }
@@ -414,7 +473,7 @@ export function LibraryPage(): React.ReactNode {
                 <button
                   key={note.id}
                   type="button"
-                  className={`note ${activeNote?.id === note.id ? 'on' : ''}`}
+                  className={`note ${activeSummary?.id === note.id ? 'on' : ''}`}
                   onClick={() => {
                     setSelectedId(note.id)
                     setEditing(null)
@@ -434,7 +493,7 @@ export function LibraryPage(): React.ReactNode {
             )}
           </div>
 
-          {activeNote !== undefined && editing !== null && editing.noteId === activeNote.id ? (
+          {activeSummary !== undefined && editing !== null && editing.noteId === activeSummary.id ? (
             <article className="note-detail note-editor">
               <input
                 className="text-input"
@@ -468,12 +527,12 @@ export function LibraryPage(): React.ReactNode {
                 </button>
                 <span className="spacer" />
                 <span className="note-body-foot">{editing.body.length} 字</span>
-                <button type="button" className="btn ghost" onClick={() => void deleteNote(activeNote.id)}>
+                <button type="button" className="btn ghost" onClick={() => void deleteNote(activeSummary.id)}>
                   删除
                 </button>
               </div>
             </article>
-          ) : activeNote !== undefined ? (
+          ) : activeSummary !== undefined && activeNote !== null && activeNote.id === activeSummary.id ? (
             <article className="note-detail">
               <h2>{activeNote.title.trim() === '' ? '（无标题）' : activeNote.title}</h2>
               <div className="meta">
@@ -513,6 +572,13 @@ export function LibraryPage(): React.ReactNode {
                 <button type="button" className="btn ghost" onClick={() => void deleteNote(activeNote.id)}>
                   删除
                 </button>
+              </div>
+            </article>
+          ) : activeSummary !== undefined ? (
+            <article className="note-detail">
+              <div className="placeholder">
+                <div className="t">{noteError === null ? '正在读取笔记…' : '笔记读取失败'}</div>
+                {noteError !== null && <div>{noteError}</div>}
               </div>
             </article>
           ) : null}
@@ -660,7 +726,7 @@ export function LibraryPage(): React.ReactNode {
         />
       )}
 
-      {editorOpen && !canUseNative && segment === 'notes' && activeNote !== undefined && (
+      {editorOpen && !canUseNative && segment === 'notes' && activeNote !== null && (
         <NoteEditorDialog
           key={activeNote.id}
           note={activeNote}

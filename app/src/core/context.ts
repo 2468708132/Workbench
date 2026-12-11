@@ -54,6 +54,7 @@ export async function createAppContext(
   await Promise.all([
     mkdir(paths.modulesDir, { recursive: true }),
     mkdir(paths.storageDir, { recursive: true }),
+    mkdir(paths.notesDir, { recursive: true }),
     mkdir(paths.attachmentsDir, { recursive: true }),
   ])
   const modules = createModuleService({
@@ -64,9 +65,12 @@ export async function createAppContext(
 
   const library = createLibraryService({
     file: paths.libraryFile,
+    notesDir: paths.notesDir,
     attachmentsDir: paths.attachmentsDir,
     logger: logger.scope('library'),
   })
+  // 旧版单文档迁移、附件改名在启动时完成，避免第一次打开资料页才做重活。
+  await library.ready()
 
   logger.info('应用上下文就绪', { baseDir })
   return { paths, logger, settings, storage, modules, library }

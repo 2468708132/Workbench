@@ -106,7 +106,8 @@ window-state.json    窗口位置与尺寸
 modules\             工作台模块（阶段 3 起）
 modules-state.json   模块启停状态
 storage\<ns>.json    模块命名空间存储
-library\library.json 资料与笔记（笔记 / 链接 / 附件索引）
+library\library.json 资料索引（笔记摘要 / 链接 / 附件，不含正文）
+library\notes\       每条笔记一个 .md（Markdown + JSON front matter）
 library\attachments\ 附件本体（导入时复制进来）
 logs\main.log        运行日志（超过 2 MiB 轮转）
 ```
@@ -210,8 +211,11 @@ export function activate(wapi) {
 
 ## 资料与笔记（阶段 4）
 
-- 数据：`library/library.json`（笔记 / 链接 / 附件索引，原子写，5 MiB 上限）；
-  附件本体在 `library/attachments/`，单个文件上限 50 MiB。
+- 数据：`library/library.json` 只保存索引（笔记摘要 / 链接 / 附件）；
+  每条笔记单独存为 `library/notes/<id>.md`（Markdown + JSON front matter），
+  打开某条笔记时才读正文文件。旧版单文档会在启动时自动迁移，并留下
+  `library.json.v1-backup.json`。索引上限 20 MiB，单条正文上限 200 万字符。
+- 列表只读索引；搜索标题/标签在本地即时过滤，搜索正文时由服务读取笔记文件。
 - 笔记：新建 / 删除；标签即分类，支持关键词搜索（标题、正文、标签）与标签筛选。
   阅读态正文放在固定高度的显示框里，超出部分用省略号截断。
   桌面版「编辑」打开独立模态编辑窗口（可拖出主窗口区域；保存后窗口保持打开并显示已保存时间），
@@ -219,8 +223,8 @@ export function activate(wapi) {
   「页内编辑」在详情卡片里写，正文框与阅读态同高、同样框内滚动。有未保存修改时二次确认。
 - 链接：标题 + http(s) 地址 + 标签；支持编辑与复制链接地址。
 - 附件：桌面版可导入（系统文件选择器，复制进数据目录）、用默认程序打开、删除；
-  导入的是源文件副本，文件名与源文件一致（重名自动加 ` (2)` 序号；旧版 uuid 命名的附件
-  会在启动时自动改名）。Web 宿主没有原生文件选择，导入/打开入口会自动禁用。
+  导入的是源文件副本，单个文件上限 50 MiB，文件名与源文件一致（重名自动加 ` (2)` 序号；
+  旧版 uuid 命名的附件会在启动时自动改名）。Web 宿主没有原生文件选择，导入/打开入口会自动禁用。
 - 导出：桌面版可在笔记详情里把**当前这一条笔记**导出为 Markdown（不包含链接与附件），
   路径由保存对话框选择。
 - 隐私边界：资料只走 `library:*` 通道；模块 WAPI 与浏览器面板都拿不到这些数据。
